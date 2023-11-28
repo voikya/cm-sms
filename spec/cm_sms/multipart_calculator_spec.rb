@@ -31,7 +31,11 @@ RSpec.describe CmSms::MultipartCalculator do
 
     it 'gsm extended chars' do
       [ ['a€' * 53, nil, 1],
-        ['a€' * 54, nil, 2] ].each do |body, gsm, exp|
+        ['a€' * 54, nil, 2],
+        ['a€' * 53, false, 2],
+        ['a€' * 54, false, 2],
+        ['a€' * 53, true, 1],
+        ['a€' * 54, true, 2] ].each do |body, gsm, exp|
         expect(described_class.new(body, gsm).num_parts).to eq exp
       end
     end
