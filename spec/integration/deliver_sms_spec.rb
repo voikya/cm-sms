@@ -10,12 +10,12 @@ RSpec.describe 'deliver sms' do
     end
 
     stub_request(:post, 'http://test.host/example').
-        with(body: "{\"messages\":{\"authentication\":{\"productToken\":\"SOMETOKEN\"},\"msg\":[{\"body\":{\"content\":\"lorem ipsum\"},\"to\":[{\"number\":\"+41 44 111 22 33\"}],\"from\":\"Sender\",\"dcs\":0,\"minimumNumberOfMessageParts\":1,\"maximumNumberOfMessageParts\":1,\"reference\":\"Ref:123\"}]}}",
+        with(body: '{"messages":{"authentication":{"productToken":"SOMETOKEN"},"msg":[{"body":{"content":"lorem ipsum"},"to":[{"number":"+41 44 111 22 33"}],"from":"Sender","dcs":0,"minimumNumberOfMessageParts":1,"maximumNumberOfMessageParts":1,"reference":"Ref:123"}]}}',
              headers: { 'Accept' => 'application/json', 'Content-Type' => 'application/json' }).
         to_return(status: 200, body: "{\n  \"details\": \"Created 3 message(s)\",\n  \"errorCode\": 0,\n  \"messages\": [\n    {\n      \"to\": \"0041441112233\",\n      \"status\": \"Accepted\",\n      \"reference\": null,\n      \"parts\": 3,\n      \"messageDetails\": null,\n      \"messageErrorCode\": 0\n    }\n  ]\n}")
   end
 
-  let (:message) do
+  let(:message) do
     CmSms::Message.new(from: 'Sender',
                        to: '+41 44 111 22 33',
                        body: 'lorem ipsum',

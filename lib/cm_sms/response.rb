@@ -7,7 +7,11 @@ module CmSms
     def initialize(net_http_response)
       @net_http_response = net_http_response
       @code = @net_http_response.code
-      @body = JSON.parse(@net_http_response.body) rescue @net_http_response.body
+      @body = begin
+        JSON.parse(@net_http_response.body)
+      rescue StandardError
+        @net_http_response.body
+      end
     end
 
     def success?
@@ -20,6 +24,7 @@ module CmSms
 
     def error
       return unless body.is_a?(Hash)
+
       body.dig('messages', 0, 'messageDetails')
     end
   end

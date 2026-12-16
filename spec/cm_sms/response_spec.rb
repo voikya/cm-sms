@@ -10,7 +10,6 @@ RSpec.describe CmSms::Response do
   end
 
   describe '#success?' do
-
     context 'when response is successful' do
       it { expect(response.success?).to be true }
     end

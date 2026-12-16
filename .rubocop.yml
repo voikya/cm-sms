@@ -1,3 +1,7 @@
+AllCops:
+  TargetRubyVersion: 3.0
+  NewCops: disable
+  SuggestExtensions: false
 
 Metrics/BlockLength:
   Enabled: false
@@ -5,7 +9,7 @@ Metrics/BlockLength:
 Metrics/MethodLength:
   Enabled: false
 
-Metrics/LineLength:
+Layout/LineLength:
   Enabled: false
 
 Metrics/AbcSize:
@@ -17,12 +21,18 @@ Metrics/CyclomaticComplexity:
 Metrics/PerceivedComplexity:
   Enabled: false
 
-Documentation:
+Style/Documentation:
   Enabled: false
 
-Style/FileName:
+Style/FrozenStringLiteralComment:
+  Enabled: false
+
+Naming/FileName:
   Exclude:
     - 'lib/cm-sms.rb'
+
+Style/RaiseArgs:
+  EnforcedStyle: compact
 
 Layout/DotPosition:
   EnforcedStyle: trailing

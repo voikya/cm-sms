@@ -4,7 +4,6 @@ require 'gsm_encoder'
 
 module CmSms
   class MultipartCalculator
-
     # Multipart messages have header bytes. The first number is the max length of a
     # single-part message. The second number is the max length of each part in a multipart
     # message (including the first part.)
@@ -46,7 +45,9 @@ module CmSms
     end
 
     def body_length_ucs2
-      body.encode('UCS-2BE').bytes.size.to_f / 2 rescue body.length
+      body.encode('UCS-2BE').bytes.size.to_f / 2
+    rescue StandardError
+      body.length
     end
   end
 end
