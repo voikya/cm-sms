@@ -2,139 +2,162 @@ require 'spec_helper'
 require 'cm_sms/webhook/response'
 
 RSpec.describe CmSms::Webhook::Response do
-  let(:response_params) do
+  # A single `messages.msg` entry, per the documented default format:
+  # https://docs.cm.com/messaging/business-messaging/status-reports
+  let(:msg) do
     {
-      created_s:          '2009-06-15T13:45:30',
-      datetime_s:         '2009-06-15T13:45:30',
-      gsm:                '+41 44 111 22 33',
-      reference:          'gid://app/Message/1c',
-      standarderrortext:  '',
-      status:             0,
-      statusdescription:  '',
-      statusissuccess:    1
+      'received' => '2024-01-02T03:04:05',
+      'to' => '+8190XXXXXXXX',
+      'reference' => 'gid://app/Message/1c',
+      'status' => {
+        'code' => 2,
+        'errorCode' => 'Delivered',
+        'errorDescription' => ''
+      },
+      'operator' => 'NTT Docomo'
     }
   end
 
-  let(:response) do
-    described_class.new(response_params)
-  end
+  let(:response) { described_class.new(msg) }
 
-  describe '#statusissuccess?' do
-    context 'when statusissucess is given' do
-      subject { response.statusissuccess? }
-      it { expect(subject).to be true }
+  describe '.parse' do
+    let(:envelope) { { 'messages' => { 'msg' => msg } } }
+
+    context 'with a single msg object' do
+      subject { described_class.parse(envelope) }
+
+      it { is_expected.to be_an(Array).and have_attributes(size: 1) }
+
+      it 'extracts the message fields' do
+        report = subject.first
+        expect(report).to be_a(described_class)
+        expect(report.reference).to eq('gid://app/Message/1c')
+        expect(report.status_code).to eq(2)
+        expect(report).to be_delivered
+      end
     end
 
-    context 'when sent is missing' do
-      subject { described_class.new(response_params.merge(statusissuccess: nil)) }
-      it { expect(subject.statusissuccess?).to be false }
-    end
-  end
+    context 'with an array of msg objects' do
+      let(:envelope) do
+        { 'messages' => { 'msg' => [msg, msg.merge('reference' => 'ref-2', 'status' => { 'code' => 3 })] } }
+      end
+      subject { described_class.parse(envelope) }
 
-  describe '#status?' do
-    context 'when status is given' do
-      subject { response.status? }
-      it { expect(subject).to be true }
-    end
-
-    context 'when status is missing' do
-      subject { described_class.new(response_params.merge(status: nil)) }
-      it { expect(subject.status?).to be false }
-    end
-  end
-
-  describe '#received_at' do
-    context 'when datetime_s is given' do
-      subject { response.received_at }
-      it { expect(subject).to be_kind_of Time }
-      it { expect(subject).to eq Time.parse(response_params[:datetime_s]) }
+      it { is_expected.to have_attributes(size: 2) }
+      it { expect(subject.map(&:reference)).to eq(['gid://app/Message/1c', 'ref-2']) }
+      it { expect(subject.map(&:status_code)).to eq([2, 3]) }
     end
 
-    context 'when received is missing' do
-      subject { described_class.new(response_params.merge(datetime_s: nil)) }
-      it { expect(subject.received_at).to be_nil }
-    end
-  end
+    context 'with a raw JSON string body' do
+      subject { described_class.parse(JSON.generate(envelope)) }
 
-  describe '#accepted?' do
-    context 'when status is set to 0' do
-      it { expect(response.accepted?).to be true }
+      it { is_expected.to have_attributes(size: 1) }
+      it { expect(subject.first.reference).to eq('gid://app/Message/1c') }
     end
 
-    context 'when statuscode is not set to 0' do
-      subject { described_class.new(response_params.merge(status: 1)) }
-      it { expect(subject.accepted?).to be false }
-    end
-  end
+    context 'with symbol keys' do
+      subject { described_class.parse(messages: { msg: { reference: 'r', status: { code: 2 } } }) }
 
-  describe '#rejected?' do
-    context 'when statuscode is set to 1' do
-      subject { described_class.new(response_params.merge(status: 1)) }
-      it { expect(subject.rejected?).to be true }
+      it { expect(subject.first.reference).to eq('r') }
+      it { expect(subject.first).to be_delivered }
     end
 
-    context 'when statuscode is not set to 1' do
-      it { expect(response.rejected?).to be false }
+    context 'with an unparseable or empty body' do
+      it { expect(described_class.parse('not json')).to eq([]) }
+      it { expect(described_class.parse('')).to eq([]) }
+      it { expect(described_class.parse({})).to eq([]) }
+      it { expect(described_class.parse({ 'messages' => {} })).to eq([]) }
+      it { expect(described_class.parse(nil)).to eq([]) }
     end
   end
 
-  describe '#delivered?' do
-    context 'when statuscode is set to 2' do
-      subject { described_class.new(response_params.merge(status: 2)) }
-      it { expect(subject.delivered?).to be true }
+  describe '#status_code' do
+    it 'returns the integer code' do
+      expect(response.status_code).to eq(2)
     end
 
-    context 'when statuscode is not set to 2' do
-      it { expect(response.delivered?).to be false }
+    context 'when the code is a quoted string (templated "[STATUS]")' do
+      let(:msg) { super().merge('status' => { 'code' => '3' }) }
+      it { expect(response.status_code).to eq(3) }
+    end
+
+    context 'when the status object is absent' do
+      let(:msg) { super().tap { |m| m.delete('status') } }
+      it { expect(response.status_code).to be_nil }
+    end
+
+    context 'when the code is blank or non-numeric' do
+      it { expect(described_class.new(msg.merge('status' => { 'code' => '' })).status_code).to be_nil }
+      it { expect(described_class.new(msg.merge('status' => { 'code' => 'x' })).status_code).to be_nil }
     end
   end
 
-  describe '#failed?' do
-    context 'when statuscode is set to 3' do
-      subject { described_class.new(response_params.merge(status: 3)) }
-      it { expect(subject.failed?).to be true }
+  describe 'status predicates' do
+    def with_code(code)
+      described_class.new(msg.merge('status' => { 'code' => code }))
     end
 
-    context 'when statuscode is not set to 3' do
-      it { expect(response.failed?).to be false }
+    it { expect(with_code(0)).to be_accepted }
+    it { expect(with_code(1)).to be_rejected }
+    it { expect(with_code(2)).to be_delivered }
+    it { expect(with_code(3)).to be_failed }
+    it { expect(with_code(4)).to be_read }
+
+    it 'is mutually exclusive' do
+      expect(with_code(2)).to be_delivered
+      expect(with_code(2)).not_to be_failed
+      expect(with_code(2)).not_to be_rejected
+    end
+
+    context 'when the code is missing' do
+      let(:msg) { super().tap { |m| m.delete('status') } }
+      it { expect(response).not_to be_accepted } # nil code != 0
+      it { expect(response).not_to be_delivered }
     end
   end
 
   describe '#error?' do
-    context 'when errorcode is set' do
-      subject { described_class.new(response_params.merge(errorcode: 1)) }
-      it { expect(subject.error?).to be true }
+    it { expect(described_class.new(msg.merge('status' => { 'code' => 1 }))).to be_error } # rejected
+    it { expect(described_class.new(msg.merge('status' => { 'code' => 3 }))).to be_error } # failed
+    it { expect(described_class.new(msg.merge('status' => { 'code' => 2 }))).not_to be_error } # delivered
+    it { expect(described_class.new(msg.merge('status' => { 'code' => 0 }))).not_to be_error } # accepted
+  end
+
+  describe '#terminal?' do
+    it { expect(described_class.new(msg.merge('status' => { 'code' => 2 }))).to be_terminal } # delivered
+    it { expect(described_class.new(msg.merge('status' => { 'code' => 3 }))).to be_terminal } # failed
+    it { expect(described_class.new(msg.merge('status' => { 'code' => 1 }))).to be_terminal } # rejected
+    it { expect(described_class.new(msg.merge('status' => { 'code' => 0 }))).not_to be_terminal } # accepted
+    it { expect(described_class.new(msg.merge('status' => { 'code' => 4 }))).not_to be_terminal } # read
+  end
+
+  describe '#received / #received_at' do
+    it { expect(response.received).to eq('2024-01-02T03:04:05') }
+    it { expect(response.received_at).to be_a(Time) }
+    it { expect(response.received_at).to eq(Time.parse('2024-01-02T03:04:05')) }
+
+    context 'when received is absent' do
+      let(:msg) { super().tap { |m| m.delete('received') } }
+      it { expect(response.received_at).to be_nil }
     end
 
-    context 'when rejected? returns true' do
-      subject { described_class.new(response_params.merge(status: 1)) }
-      it { expect(subject.error?).to be true }
-    end
-
-    context 'when failed? returns true' do
-      subject { described_class.new(response_params.merge(status: 3)) }
-      it { expect(subject.error?).to be true }
+    context 'when received is unparseable' do
+      let(:msg) { super().merge('received' => 'not-a-time') }
+      it { expect(response.received_at).to be_nil }
     end
   end
 
-  describe '#success?' do
-    context 'when statusissuccess is set' do
-      it { expect(response.success?).to be true }
-    end
+  describe 'field accessors' do
+    it { expect(response.recipient).to eq('+8190XXXXXXXX') }
+    it { expect(response.reference).to eq('gid://app/Message/1c') }
+    it { expect(response.operator).to eq('NTT Docomo') }
+    it { expect(response.error_code).to eq('Delivered') }
+    it { expect(response.error_description).to eq('') }
+    it { expect(response.attributes).to include('reference' => 'gid://app/Message/1c') }
 
-    context 'when statusissuccess is missing' do
-      subject { described_class.new(response_params.merge(statusissuccess: nil)) }
-      it { expect(subject.success?).to be false }
+    context 'when given a non-hash msg' do
+      it { expect(described_class.new(nil).status_code).to be_nil }
+      it { expect(described_class.new('x').reference).to be_nil }
     end
-
-    context 'when statusissuccess is 0' do
-      subject { described_class.new(response_params.merge(statusissuccess: 0)) }
-      it { expect(subject.success?).to be false }
-    end
-  end
-
-  describe '#to_yaml' do
-    subject { described_class.new(response_params).to_yaml }
-    it { expect(subject).to eq response_params.to_yaml }
   end
 end
